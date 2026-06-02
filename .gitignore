@@ -1,0 +1,22 @@
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Playwright
+.playwright-mcp/
+
+# Claude (local project memory)
+.claude/

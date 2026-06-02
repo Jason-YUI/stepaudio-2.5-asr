@@ -1,0 +1,10 @@
+{
+  "name": "stepaudio-asr-example",
+  "version": "1.0.0",
+  "description": "StepAudio 2.5 ASR integration example",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {}
+}

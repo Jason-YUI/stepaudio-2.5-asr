@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StepAudio 2.5 ASR - 实时语音识别</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .container {
+      background: white;
+      border-radius: 20px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      padding: 40px;
+      width: 100%;
+      max-width: 600px;
+    }
+
+    h1 {
+      text-align: center;
+      color: #333;
+      margin-bottom: 10px;
+      font-size: 24px;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: #666;
+      margin-bottom: 30px;
+      font-size: 14px;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 20px;
+      padding: 12px;
+      background: #f5f5f5;
+      border-radius: 10px;
+      font-size: 14px;
+      color: #666;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #ccc;
+    }
+
+    .status-dot.connecting {
+      background: #ffa500;
+      animation: pulse 1s infinite;
+    }
+
+    .status-dot.connected {
+      background: #4cd964;
+    }
+
+    .status-dot.error {
+      background: #ff3b30;
+    }
+
+    .status-dot.recording {
+      background: #ff3b30;
+      animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    .transcript {
+      min-height: 200px;
+      padding: 20px;
+      background: #fafafa;
+      border-radius: 12px;
+      border: 2px solid #eee;
+      margin-bottom: 24px;
+      font-size: 18px;
+      line-height: 1.6;
+      color: #333;
+      overflow-y: auto;
+      max-height: 300px;
+    }
+
+    .transcript .placeholder {
+      color: #999;
+      font-style: italic;
+    }
+
+    .transcript .result {
+      color: #333;
+      margin-bottom: 8px;
+    }
+
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+    }
+
+    .btn {
+      padding: 16px 40px;
+      border: none;
+      border-radius: 30px;
+      font-size: 18px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-record {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+    }
+
+    .btn-record:hover:not(:disabled) {
+      transform: scale(1.05);
+      box-shadow: 0 10px 30px rgba(102, 126, 234, 0.4);
+    }
+
+    .btn-record:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .btn-record.recording {
+      background: linear-gradient(135deg, #ff416c 0%, #ff4b2b 100%);
+      animation: pulse-btn 1.5s infinite;
+    }
+
+    @keyframes pulse-btn {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+
+    .btn-stop {
+      background: #ff3b30;
+      color: white;
+    }
+
+    .btn-stop:hover:not(:disabled) {
+      background: #e63629;
+    }
+
+    .btn-stop:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .info {
+      margin-top: 20px;
+      padding: 12px;
+      background: #f0f7ff;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #666;
+    }
+
+    .info strong {
+      color: #333;
+    }
+
+    .error-msg {
+      color: #ff3b30;
+      text-align: center;
+      margin-top: 10px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>StepAudio 2.5 ASR</h1>
+    <p class="subtitle">语音识别</p>
+
+    <div class="status">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">就绪</span>
+    </div>
+
+    <div class="transcript" id="transcript">
+      <span class="placeholder">点击下方按钮开始录音，录音结束后自动识别...</span>
+    </div>
+
+    <div class="controls">
+      <button class="btn btn-record" id="btnRecord">
+        <span>🎤</span> 开始录音
+      </button>
+      <button class="btn btn-stop" id="btnStop" disabled>
+        <span>⏹</span> 停止
+      </button>
+    </div>
+
+    <div class="error-msg" id="errorMsg"></div>
+
+    <div class="info">
+      <strong>提示：</strong>点击"开始录音"后，对着麦克风讲话。录音结束后点击"停止"，系统将自动发送音频进行识别。
+    </div>
+  </div>
+
+  <script>
+    const API_KEY = '';
+    const API_ENDPOINT = 'https://api.stepfun.com/v1/audio/asr/sse';
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+
+    const btnRecord = document.getElementById('btnRecord');
+    const btnStop = document.getElementById('btnStop');
+    const transcriptEl = document.getElementById('transcript');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const errorMsg = document.getElementById('errorMsg');
+
+    function setStatus(status, text) {
+      statusDot.className = 'status-dot ' + status;
+      statusText.textContent = text;
+    }
+
+    function showError(msg) {
+      errorMsg.textContent = msg;
+      console.error('Error:', msg);
+      setTimeout(() => errorMsg.textContent = '', 5000);
+    }
+
+    function updateTranscript(text) {
+      const placeholder = transcriptEl.querySelector('.placeholder');
+      if (placeholder) placeholder.remove();
+
+      transcriptEl.innerHTML = '<div class="result">' + escapeHtml(text) + '</div>';
+      transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    async function startRecording() {
+      try {
+        errorMsg.textContent = '';
+        audioChunks = [];
+
+        transcriptEl.innerHTML = '<span class="placeholder">正在录音，请说话...</span>';
+
+        // Get microphone stream
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+
+        // Determine supported MIME type
+        let mimeType = 'audio/webm';
+        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+          mimeType = 'audio/webm;codecs=opus';
+        } else if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) {
+          mimeType = 'audio/ogg;codecs=opus';
+        }
+
+        console.log('Using MIME type:', mimeType);
+
+        mediaRecorder = new MediaRecorder(stream, { mimeType });
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) {
+            audioChunks.push(e.data);
+          }
+        };
+
+        mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach(track => track.stop());
+
+          if (audioChunks.length === 0) {
+            showError('没有录制到音频数据');
+            setStatus('error', '录制失败');
+            return;
+          }
+
+          const audioBlob = new Blob(audioChunks, { type: mimeType });
+          console.log('Blob size:', audioBlob.size);
+          await sendAudio(audioBlob);
+        };
+
+        mediaRecorder.onerror = (e) => {
+          showError('录制失败: ' + e.message);
+          setStatus('error', '录制错误');
+        };
+
+        mediaRecorder.start();
+        isRecording = true;
+
+        btnRecord.classList.add('recording');
+        btnRecord.innerHTML = '<span>🎤</span> 录音中...';
+        btnRecord.disabled = true;
+        btnStop.disabled = false;
+
+        setStatus('recording', '录音中');
+
+      } catch (err) {
+        console.error('Start recording error:', err);
+        setStatus('error', '启动失败');
+        showError(err.message || '无法访问麦克风');
+      }
+    }
+
+    async function sendAudio(audioBlob) {
+      setStatus('connecting', '识别中...');
+
+      try {
+        // Convert blob to base64
+        const base64 = await blobToBase64(audioBlob);
+        console.log('Base64 length:', base64.length);
+
+        const response = await fetch(API_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${API_KEY}`,
+            'Accept': 'text/event-stream'
+          },
+          body: JSON.stringify({
+            audio: {
+              data: base64,
+              input: {
+                transcription: {
+                  model: 'stepaudio-2.5-asr',
+                  language: 'zh',
+                  enable_itn: true,
+                  enable_timestamp: true
+                },
+                format: {
+                  type: 'ogg',
+                  codec: 'opus',
+                  rate: 16000,
+                  bits: 16,
+                  channel: 1
+                }
+              }
+            }
+          })
+        });
+
+        console.log('Response status:', response.status);
+
+        if (!response.ok) {
+          const text = await response.text();
+          console.error('HTTP Error response:', text);
+          throw new Error(`HTTP ${response.status}: ${text}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let fullText = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              const jsonStr = line.slice(6).trim();
+              if (!jsonStr) continue;
+
+              try {
+                const event = JSON.parse(jsonStr);
+                console.log('SSE Event:', event.type, event);
+
+                if (event.type === 'transcript.text.delta') {
+                  fullText += event.delta;
+                  updateTranscript(fullText);
+                } else if (event.type === 'transcript.text.done') {
+                  if (event.text) {
+                    fullText = event.text;
+                    updateTranscript(fullText);
+                  }
+                  if (event.usage) {
+                    console.log('Usage:', event.usage);
+                  }
+                } else if (event.type === 'error') {
+                  showError(event.message || '识别错误');
+                }
+              } catch (e) {
+                console.error('Parse error:', e, 'Raw:', jsonStr);
+              }
+            }
+          }
+        }
+
+        setStatus('connected', '已完成');
+
+        if (!fullText) {
+          transcriptEl.innerHTML = '<span class="placeholder">未识别到语音内容，请重试</span>';
+        }
+
+      } catch (err) {
+        console.error('Send audio error:', err);
+        setStatus('error', '识别失败');
+        showError(err.message || '发送音频失败');
+      }
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const base64 = reader.result.split(',')[1];
+          resolve(base64);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+
+      isRecording = false;
+
+      btnRecord.classList.remove('recording');
+      btnRecord.innerHTML = '<span>🎤</span> 开始录音';
+      btnRecord.disabled = false;
+      btnStop.disabled = true;
+    }
+
+    btnRecord.addEventListener('click', startRecording);
+    btnStop.addEventListener('click', stopRecording);
+  </script>
+</body>
+</html>
